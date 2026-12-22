@@ -104,7 +104,22 @@ Measured 2026-12-22 on five real domains (stripe.com, notion.so, gong.io, hubspo
 | email finder | treg.people.email.find | 9 | 8 emails: 4 valid, 2 unverified, 2 invalid; 1 refused (treg_422, a placeholder profile URL, now dropped before the call) | $0.0000 |
 | mail routing | DNS | 5 | 4 (notion.so has no MX) | free |
 
-So the free tier (30 calls a day on each of the three routed ids) covered the full card minus funding, tech and jobs at $0. Past it, treg's list prices put a fresh card with two checked contacts at roughly $0.03 to $0.05 (company about $0.001 to $0.005, funding fallback $0.01, tech $0.0089, jobs about $0.01, email about $0.005 each including the check); each mobile is about $0.01 to $0.13 on a hit. Those are catalog quotes, not measured here: the team balance did not allow a paid run.
+So the free tier (30 calls a day on each of the three routed ids) covered the full card minus funding, tech and jobs at $0.
+
+**Measured paid run, 2026-12-22.** Same five domains and titles, `--max-people 2 --max-spend 1`, no `--free-only`. The company, people and email calls replayed from the free run's ledger, so the live calls were the three paid-only steps. Charges below are treg's receipts (`x-treg-cost-micro`), matched call for call against `treg calls`.
+
+| Step | treg id | Calls | Answered | Rows | Charged |
+|---|---|---|---|---|---|
+| company record | treg.companies.enrich | 5 | 5 from cache (4 kept, notion.so quarantined) | 4 companies | $0.0000 |
+| funding fallback | aviato.companies.funding_rounds | 5 | 4 (notion.so 404, nothing charged) | 35 rounds, 30 with an amount; totals on 2, last round on 4, `undisclosed_amounts` on 2 | $0.0400 ($0.01 each) |
+| tech stack | tomba.companies.tech_stack | 5 | 5 | 100 technologies (20 per domain, the page size; no detection dates) | $0.0445 ($0.0089 each) |
+| job postings | treg.companies.jobs (served by hirebase.jobs.search) | 5 | 5 | 69 postings fetched of 216 open (163, 34, 8, 10, 1; fetch capped at 25) | $0.1035 ($0.0015 per posting returned: $0.0375, $0.0375, $0.012, $0.015, $0.0015) |
+| titles + people | treg.people.search | 10 | 10 from cache | 224 titles; 5 contacts kept (2, 1, 1, 1, 0) | $0.0000 |
+| email finder | treg.people.email.find | 5 | 5 from cache | 5 emails: 4 valid, 1 unverified | $0.0000 |
+| mail routing | DNS | 6 | 5 (one extra for an off-domain email) | 5 | free |
+| **total** | | **15 live, 31 cached** | | | **$0.1880** |
+
+Per card: $0.0564, $0.0464, $0.0309, $0.0339, $0.0204, so about $0.04 for a fresh card with two checked contacts once the free tier is used up; the company, people and email steps would add about $0.001 to $0.005 each at list price. Jobs is the only step whose price scales with the answer, so a company with many open roles costs more than a quiet one. Each mobile is about $0.01 to $0.13 on a hit (catalog quote, not run here).
 
 Every treg response is cached in `.cache/calls.jsonl`, keyed by the exact request and carrying its real charge. Re-running a list costs nothing. `--max-age DAYS` re-fetches only responses older than DAYS, which is the knob for a periodic refresh. `--dry-run` prints every call that would be made before you spend anything; steps that depend on an earlier result (email, mobile) are covered by the ceiling line rather than listed. `treg_usd` on each row is what the row's data cost to acquire, cache hits included; the run summary line is what this run actually spent.
 

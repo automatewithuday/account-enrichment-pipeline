@@ -441,10 +441,11 @@ def enrich_domain(d, titles, max_people, mobile=False):
                 last = max(rounds, key=lambda r: r["announcedOn"])
                 a.update({"last_round_type": last.get("stage"), "last_round_amount_usd": last.get("moneyRaised"), "last_round_date": last["announcedOn"][:10]})
             a.pop("funding_miss_reason", None)
+            total = get(resp, "raw.totalResults")  # live pages carry totalResults and pages next to fundingRounds (measured 2026-12-22)
             if not known:
                 a["funding_miss_reason"] = "undisclosed_amounts"
-            elif len(all_rounds) >= 20:
-                a["funding_miss_reason"] = "possibly_partial:20_rounds"  # a full page says nothing about round 21; the total stands but may be low
+            elif total > len(all_rounds) if isinstance(total, int) else len(all_rounds) >= 20:
+                a["funding_miss_reason"] = f"possibly_partial:{len(all_rounds)}_rounds"  # more rounds exist than this page holds; the total stands but is low
         else:
             a["funding_miss_reason"] = a.get("funding_miss_reason") or resp.get("error") or "not_available"
 

@@ -19,7 +19,7 @@ class R:
         return s._b
 
 
-# ---- fakes shaped like real treg answers (probed 2026-12-22: getleadsio, leadocean, blitzapi routes) ----
+# ---- fakes shaped like real treg answers (probed 2026-12-22: getleadsio, leadocean, blitzapi routes; paid run 2026-12-22: hirebase jobs, aviato rounds, tomba tech) ----
 def routed(output, served_by, extra_treg=None, raw=None):
     return {"output": output, "raw": raw or {"ok": True}, "_treg": {"served_by": served_by, "outcome": "hit", "charged_micro": 0} | (extra_treg or {})}
 
@@ -32,8 +32,11 @@ LEADS = routed({"people": [PERSON("Ann Lee", "https://www.linkedin.com/in/annlee
                            PERSON("Bob Ray", "https://www.linkedin.com/in/bobray", "Engineer")], "count": None, "next_cursor": None}, "leadocean.people.search")
 EMAIL = routed({"email": "ann@acme.com", "confidence": 0.9, "verified": True}, "blitzapi.people.email.find", {"verification": {"verdict": "valid", "catch_all": False}})
 PHONE = routed({"phone": "+15550001234", "line_type": "mobile", "country_code": "US"}, "blitzapi.people.phone.find")
-JOBS = routed({"jobs": [{"title": "AE", "posted_at": "2026-09-01T00:00:00Z"}, {"title": "SDR Manager", "posted_at": "2026-08-20"}], "count": 41, "next_cursor": None}, "theirstack.companies.jobs")
-AVIATO = {"raw": {"fundingRounds": [{"announcedOn": "2020-02-25T00:00:00.000Z", "moneyRaised": 306066, "stage": "Seed"}, {"announcedOn": "2022-05-04T00:00:00.000Z", "moneyRaised": 14300000, "stage": "Series A"}]}}
+# live hirebase rows spell the title job_title and the date date_posted (plus job_title_raw, first_ingested, application_link, ...); older routes used title / posted_at
+JOBS = routed({"jobs": [{"job_title": "AE", "job_title_raw": "AE", "date_posted": "2026-09-01", "first_ingested": "2026-09-01T06:08:51.339000", "job_board": "greenhouse"},
+                        {"title": "SDR Manager", "posted_at": "2026-08-20"}], "count": 41, "next_cursor": None}, "hirebase.jobs.search")
+AVIATO = {"raw": {"fundingRounds": [{"announcedOn": "2020-02-25T00:00:00.000Z", "moneyRaised": 306066, "stage": "Seed", "name": "Seed Round - Acme"},
+                                    {"announcedOn": "2022-05-04T00:00:00.000Z", "moneyRaised": 14300000, "stage": "Series A", "name": "Series A - Acme"}], "pages": 1, "totalResults": 2}}
 TOMBA = {"raw": {"domain": "acme.com", "data": [{"slug": "contentful", "name": "Contentful", "categories": [{"name": "CMS"}]}, {"slug": "java", "name": "Java"}]}}
 MX_OK = {"raw": {"status": "ok", "seg_vendor": "mimecast", "mailbox_provider": "google", "mx_hosts": "us-smtp-inbound-1.mimecast.com"}}
 
@@ -249,14 +252,23 @@ def test_misses_carry_reasons():
     a, _ = e.enrich_domain("z.com", ["ceo"], 5)
     assert a["company_miss_reason"] == a["funding_miss_reason"] == "no_company_match" and a["jobs_miss_reason"] == "no_jobs" and a["people_miss_reason"] == "no_people"
     # funding: undisclosed amounts make the total unknown; a full page is flagged; a 0 total in the record never falls back
-    rounds = [{"announcedOn": "2020-02-25T00:00:00.000Z", "moneyRaised": 306066, "stage": "Seed"}, {"stage": "Series B"}]
+    rounds, page = [{"announcedOn": "2020-02-25T00:00:00.000Z", "moneyRaised": 306066, "stage": "Seed"}, {"stage": "Series B"}], {}
     nofund = copy.deepcopy(COMPANY); del nofund["output"]["funding_total"]
-    use_fakes(treg=lambda ep, params, method="POST": copy.deepcopy(nofund) if ep == "treg.companies.enrich" else {"raw": {"fundingRounds": rounds}} if ep.startswith("aviato") else fake_treg(ep, params, method))
+    use_fakes(treg=lambda ep, params, method="POST": copy.deepcopy(nofund) if ep == "treg.companies.enrich" else {"raw": {"fundingRounds": rounds} | page} if ep.startswith("aviato") else fake_treg(ep, params, method))
     a, _ = e.enrich_domain("acme.com", ["ceo"], 5)
     assert a["funding_total_usd"] is None and a["funding_miss_reason"] == "undisclosed_amounts" and a["last_round_type"] == "Seed"
     rounds[:] = [{"announcedOn": "2010-01-01T00:00:00.000Z", "moneyRaised": 1}] * 20
     a, _ = e.enrich_domain("acme.com", ["ceo"], 5)
-    assert a["funding_total_usd"] == 20 and a["funding_miss_reason"] == "possibly_partial:20_rounds"
+    assert a["funding_total_usd"] == 20 and a["funding_miss_reason"] == "possibly_partial:20_rounds"  # no total on the page: a full page is suspect
+    page.update(pages=2, totalResults=22)  # live shape: totalResults says whether the page is the whole history
+    a, _ = e.enrich_domain("acme.com", ["ceo"], 5)
+    assert a["funding_miss_reason"] == "possibly_partial:20_rounds"
+    rounds[:] = rounds[:3]; page.update(pages=1, totalResults=3)
+    a, _ = e.enrich_domain("acme.com", ["ceo"], 5)
+    assert a["funding_total_usd"] == 3 and "funding_miss_reason" not in a
+    page.update(pages=2, totalResults=5)
+    a, _ = e.enrich_domain("acme.com", ["ceo"], 5)
+    assert a["funding_miss_reason"] == "possibly_partial:3_rounds"
     zero = copy.deepcopy(COMPANY); zero["output"]["funding_total"] = 0
     use_fakes(treg=lambda ep, params, method="POST": copy.deepcopy(zero) if ep == "treg.companies.enrich" else (_ for _ in ()).throw(AssertionError("no fallback on 0")) if ep.startswith("aviato") else fake_treg(ep, params, method))
     a, _ = e.enrich_domain("acme.com", ["ceo"], 5)
